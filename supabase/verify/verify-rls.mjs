@@ -87,7 +87,9 @@ for (const { table, row } of USER_TABLES) {
     .single();
   record(table, 'A 본인 행 생성', !insertError, insertError?.message);
   if (insertError) continue;
-  created.push({ table, id: inserted.id });
+  // owner: 정리할 때 삭제·확인에 쓸 계정 (RLS 때문에 행 주인만 지우고 볼 수 있음)
+  const testRow = { table, id: inserted.id, owner: a };
+  created.push(testRow);
 
   const { data: read } = await b.client.from(table).select('id').eq('id', inserted.id);
   record(table, 'B가 A 행 조회 차단', read?.length === 0);
@@ -98,6 +100,8 @@ for (const { table, row } of USER_TABLES) {
     .eq('id', inserted.id)
     .select();
   record(table, 'B가 A 행 수정 차단', updated?.length === 0);
+  // 정책이 뚫려서 주인이 B로 바뀌었다면 A로는 지울 수도 볼 수도 없으므로 B로 정리
+  if (updated?.length) testRow.owner = b;
 
   await b.client.from(table).delete().eq('id', inserted.id);
   const { data: stillThere } = await a.client.from(table).select('id').eq('id', inserted.id);
@@ -114,8 +118,9 @@ for (const { table, row } of USER_TABLES) {
     .select('id')
     .eq('user_id', a.userId)
     .eq(keyColumn, SPOOF_ID);
-  // 정책이 뚫려서 행이 생겼다면 마지막 정리 단계에서 A가 지우도록 기록
-  spoofed?.forEach((item) => created.push({ table, id: item.id }));
+  // 오류 없이 생성됐을 때만(정책이 뚫림) 정리 대상에 추가.
+  // 거부됐는데 조회된 행은 같은 A 계정으로 동시에 돌린 다른 실행의 행일 수 있으므로 지우지 않음
+  if (!spoofError) spoofed?.forEach((item) => created.push({ table, id: item.id, owner: a }));
   record(
     table,
     'B가 A 명의로 생성 차단',
@@ -174,9 +179,9 @@ if (!fridgeItem) {
 }
 
 // 정리: 삭제 오류나 남은 행이 있으면 실패로 기록 (A의 DELETE 정책이 없을 때도 잡힘)
-for (const { table, id } of created) {
-  const { error } = await a.client.from(table).delete().eq('id', id);
-  const { data: remaining } = await a.client.from(table).select('id').eq('id', id);
+for (const { table, id, owner } of created) {
+  const { error } = await owner.client.from(table).delete().eq('id', id);
+  const { data: remaining } = await owner.client.from(table).select('id').eq('id', id);
   record(
     table,
     `테스트 행 정리 (id ${id})`,

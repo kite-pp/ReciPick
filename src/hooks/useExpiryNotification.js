@@ -78,9 +78,10 @@ export function useExpiryNotification(fridgeList, permission) {
 
         // 4. 크롬 알림 띄우기 (여러 개여도 하나로 묶어서)
         const message = getExpiryNotificationMessage(newTargets);
+        // tag 는 쓰지 않음: 같은 tag 알림이 알림 센터에 남아 있으면
+        // 중복 방지는 notification_logs 가 하므로 tag 가 없어도 같은 알림은 다시 안 옴
         const notification = new Notification(message.title, {
           body: message.body,
-          tag: 'recipick-expiry', // 같은 tag 면 쌓이지 않고 바뀜
         });
 
         // 알림 누르면 냉장고 화면으로
